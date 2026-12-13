@@ -1,145 +1,90 @@
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Prueba de cámara y códigos</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f4f6">
+  <title>Lector de códigos de barras</title>
   <style>
-    body {
-      font-family: Arial, sans-serif;
-      margin: 0;
-      padding: 20px;
-      background: #f3f4f6;
-      color: #222;
-    }
-    main {
-      max-width: 600px;
-      margin: auto;
-      background: white;
-      padding: 20px;
-      border-radius: 14px;
-    }
-    video {
-      width: 100%;
-      background: #111;
-      border-radius: 10px;
-      margin-top: 15px;
-    }
-    button {
-      padding: 14px;
-      margin: 5px 3px;
-      border: 0;
-      border-radius: 8px;
-      background: #1769aa;
-      color: white;
-      font-size: 16px;
-    }
-    #resultado {
-      padding: 12px;
-      background: #eee;
-      border-radius: 8px;
-      overflow-wrap: anywhere;
-    }
+    *{box-sizing:border-box}body{font-family:Arial,sans-serif;margin:0;padding:18px;background:#f3f4f6;color:#202938}
+    main{max-width:600px;margin:auto;background:#fff;padding:20px;border-radius:16px}
+    h1{font-size:23px;margin:0 0 8px}p{color:#667085;line-height:1.45}
+    video{width:100%;max-height:65vh;background:#111;border-radius:12px;margin-top:14px;object-fit:cover}
+    button{width:100%;padding:15px;margin-top:10px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:17px;font-weight:bold}
+    button.secondary{background:#475569}button:disabled{opacity:.5}
+    #resultado{margin-top:16px;padding:14px;background:#eef2f7;border-radius:10px;overflow-wrap:anywhere;line-height:1.5}
+    #codigo{font-size:21px;font-weight:bold;letter-spacing:.5px}#estado{font-size:14px;color:#667085}
+    .hidden{display:none!important}
   </style>
 </head>
 <body>
 <main>
-  <h2>Prueba de cámara</h2>
-  <p>Probamos el acceso a la cámara y la lectura de códigos.</p>
-
+  <h1>Lector de códigos de barras</h1>
+  <p>Apuntá la cámara trasera al código del producto. Cuando lo detectemos, podrás enviarlo al formulario de registro.</p>
   <button id="iniciar">Abrir cámara</button>
-  <button id="detener">Detener cámara</button>
-
-  <video id="video" autoplay playsinline muted></video>
-
-  <h3>Resultado</h3>
-  <div id="resultado">Esperando...</div>
+  <button id="detener" class="secondary hidden">Detener cámara</button>
+  <video id="video" class="hidden" autoplay playsinline muted></video>
+  <div id="resultado">
+    <div id="estado">Esperando que abras la cámara.</div>
+    <div id="codigo"></div>
+    <button id="enviar" class="hidden">Enviar código a la aplicación</button>
+    <button id="reanudar" class="secondary hidden">Escanear otro código</button>
+  </div>
 </main>
-
 <script>
-const video = document.getElementById("video");
-const resultado = document.getElementById("resultado");
-
-let stream = null;
-let detector = null;
-let escaneando = false;
-
-async function iniciarCamara() {
-  try {
-    resultado.textContent = "Solicitando acceso a la cámara...";
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error("El navegador no permite acceder a la cámara.");
-    }
-
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        facingMode: { ideal: "environment" }
-      }
-    });
-
-    video.srcObject = stream;
-    await video.play();
-
-    resultado.textContent = "Cámara iniciada correctamente.";
-
-    if ("BarcodeDetector" in window) {
-      const formatos = await BarcodeDetector.getSupportedFormats();
-      detector = new BarcodeDetector({ formats: formatos });
-      resultado.textContent += " Lector disponible. Formatos: " +
-        formatos.join(", ");
-      escaneando = true;
-      leerCodigo();
-    } else {
-      resultado.textContent +=
-        " La cámara funciona, pero este navegador no ofrece BarcodeDetector.";
-    }
-
-  } catch (error) {
-    resultado.textContent =
-      "ERROR: " + error.name + " - " + error.message;
-  }
+const $=id=>document.getElementById(id);
+let stream=null, detector=null, raf=null, codigoActual='', escaneando=false;
+function detenerCamara(){
+  escaneando=false;
+  if(raf)cancelAnimationFrame(raf);raf=null;
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+  $('video').srcObject=null;$('video').classList.add('hidden');
+  $('iniciar').classList.remove('hidden');$('detener').classList.add('hidden');
 }
-
-async function leerCodigo() {
-  if (!escaneando || !detector) return;
-
-  try {
-    const codigos = await detector.detect(video);
-
-    if (codigos.length > 0) {
-      resultado.textContent =
-        "Código: " + codigos[0].rawValue +
-        " | Formato: " + codigos[0].format;
+async function iniciarCamara(){
+  $('iniciar').disabled=true;$('estado').textContent='Solicitando permiso para usar la cámara...';
+  try{
+    if(!navigator.mediaDevices?.getUserMedia)throw new Error('El navegador no permite acceder a la cámara. Abrí esta página con HTTPS.');
+    if(!('BarcodeDetector' in window))throw new Error('Este navegador no ofrece BarcodeDetector.');
+    const formatos=await BarcodeDetector.getSupportedFormats();
+    const preferidos=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf','qr_code'];
+    const disponibles=preferidos.filter(f=>formatos.includes(f));
+    if(!disponibles.length)throw new Error('No hay formatos de código compatibles en este navegador.');
+    detector=new BarcodeDetector({formats:disponibles});
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'}}});
+    $('video').srcObject=stream;await $('video').play();
+    $('video').classList.remove('hidden');$('iniciar').classList.add('hidden');$('detener').classList.remove('hidden');
+    $('estado').textContent='Cámara activa. Enfocá un código de barras.';
+    escaneando=true;analizar();
+  }catch(e){detenerCamara();$('estado').textContent='No se pudo iniciar: '+(e.message||e);}
+  finally{$('iniciar').disabled=false;}
+}
+async function analizar(){
+  if(!escaneando)return;
+  try{
+    const encontrados=await detector.detect($('video'));
+    if(encontrados.length&&encontrados[0].rawValue){
+      codigoActual=encontrados[0].rawValue;detenerCamara();
+      $('estado').textContent='Código detectado ('+encontrados[0].format+'). Confirmá el envío.';
+      $('codigo').textContent=codigoActual;$('enviar').classList.remove('hidden');$('reanudar').classList.remove('hidden');return;
     }
-  } catch (error) {
-    resultado.textContent = "Error de lectura: " + error.message;
-  }
-
-  if (escaneando) {
-    requestAnimationFrame(leerCodigo);
-  }
+  }catch(e){}
+  if(escaneando)raf=requestAnimationFrame(analizar);
 }
-
-function detenerCamara() {
-  escaneando = false;
-
-  if (stream) {
-    stream.getTracks().forEach(track => track.stop());
-    stream = null;
+$('iniciar').addEventListener('click',iniciarCamara);
+$('detener').addEventListener('click',()=>{detenerCamara();$('estado').textContent='Cámara detenida.';});
+$('reanudar').addEventListener('click',()=>{codigoActual='';$('codigo').textContent='';$('enviar').classList.add('hidden');$('reanudar').classList.add('hidden');iniciarCamara();});
+$('enviar').addEventListener('click',()=>{
+  if(!codigoActual)return;
+  if(window.opener&&!window.opener.closed){
+    window.opener.postMessage({type:'CODIGO_BARRAS_ESCANEADO',codigo:codigoActual},'*');
+    $('estado').textContent='Código enviado a la aplicación. Podés volver a la pestaña anterior.';
+    $('enviar').disabled=true;
+  }else{
+    $('estado').textContent='No se encontró la aplicación abierta. Copiá el código y volvé al formulario.';
   }
-
-  video.srcObject = null;
-  resultado.textContent = "Cámara detenida.";
-}
-
-document.getElementById("iniciar")
-  .addEventListener("click", iniciarCamara);
-
-document.getElementById("detener")
-  .addEventListener("click", detenerCamara);
+});
+window.addEventListener('pagehide',detenerCamara);
 </script>
 </body>
 </html>
