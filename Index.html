@@ -1,0 +1,145 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prueba de cámara y códigos</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 0;
+      padding: 20px;
+      background: #f3f4f6;
+      color: #222;
+    }
+    main {
+      max-width: 600px;
+      margin: auto;
+      background: white;
+      padding: 20px;
+      border-radius: 14px;
+    }
+    video {
+      width: 100%;
+      background: #111;
+      border-radius: 10px;
+      margin-top: 15px;
+    }
+    button {
+      padding: 14px;
+      margin: 5px 3px;
+      border: 0;
+      border-radius: 8px;
+      background: #1769aa;
+      color: white;
+      font-size: 16px;
+    }
+    #resultado {
+      padding: 12px;
+      background: #eee;
+      border-radius: 8px;
+      overflow-wrap: anywhere;
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h2>Prueba de cámara</h2>
+  <p>Probamos el acceso a la cámara y la lectura de códigos.</p>
+
+  <button id="iniciar">Abrir cámara</button>
+  <button id="detener">Detener cámara</button>
+
+  <video id="video" autoplay playsinline muted></video>
+
+  <h3>Resultado</h3>
+  <div id="resultado">Esperando...</div>
+</main>
+
+<script>
+const video = document.getElementById("video");
+const resultado = document.getElementById("resultado");
+
+let stream = null;
+let detector = null;
+let escaneando = false;
+
+async function iniciarCamara() {
+  try {
+    resultado.textContent = "Solicitando acceso a la cámara...";
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error("El navegador no permite acceder a la cámara.");
+    }
+
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: { ideal: "environment" }
+      }
+    });
+
+    video.srcObject = stream;
+    await video.play();
+
+    resultado.textContent = "Cámara iniciada correctamente.";
+
+    if ("BarcodeDetector" in window) {
+      const formatos = await BarcodeDetector.getSupportedFormats();
+      detector = new BarcodeDetector({ formats: formatos });
+      resultado.textContent += " Lector disponible. Formatos: " +
+        formatos.join(", ");
+      escaneando = true;
+      leerCodigo();
+    } else {
+      resultado.textContent +=
+        " La cámara funciona, pero este navegador no ofrece BarcodeDetector.";
+    }
+
+  } catch (error) {
+    resultado.textContent =
+      "ERROR: " + error.name + " - " + error.message;
+  }
+}
+
+async function leerCodigo() {
+  if (!escaneando || !detector) return;
+
+  try {
+    const codigos = await detector.detect(video);
+
+    if (codigos.length > 0) {
+      resultado.textContent =
+        "Código: " + codigos[0].rawValue +
+        " | Formato: " + codigos[0].format;
+    }
+  } catch (error) {
+    resultado.textContent = "Error de lectura: " + error.message;
+  }
+
+  if (escaneando) {
+    requestAnimationFrame(leerCodigo);
+  }
+}
+
+function detenerCamara() {
+  escaneando = false;
+
+  if (stream) {
+    stream.getTracks().forEach(track => track.stop());
+    stream = null;
+  }
+
+  video.srcObject = null;
+  resultado.textContent = "Cámara detenida.";
+}
+
+document.getElementById("iniciar")
+  .addEventListener("click", iniciarCamara);
+
+document.getElementById("detener")
+  .addEventListener("click", detenerCamara);
+</script>
+</body>
+</html>
