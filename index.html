@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -6,85 +7,402 @@
   <meta name="theme-color" content="#f3f4f6">
   <title>Lector de códigos de barras</title>
   <style>
-    *{box-sizing:border-box}body{font-family:Arial,sans-serif;margin:0;padding:18px;background:#f3f4f6;color:#202938}
+    *{box-sizing:border-box}
+    body{font-family:Arial,sans-serif;margin:0;padding:18px;background:#f3f4f6;color:#202938}
     main{max-width:600px;margin:auto;background:#fff;padding:20px;border-radius:16px}
-    h1{font-size:23px;margin:0 0 8px}p{color:#667085;line-height:1.45}
-    video{width:100%;max-height:65vh;background:#111;border-radius:12px;margin-top:14px;object-fit:cover}
-    button{width:100%;padding:15px;margin-top:10px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:17px;font-weight:bold}
-    button.secondary{background:#475569}button:disabled{opacity:.5}
+    h1{font-size:23px;margin:0 0 8px}
+    p{color:#667085;line-height:1.45}
+    video{width:100%;max-height:65vh;background:#111;border-radius:12px;margin-top:14px;object-fit:contain}
+    button{width:100%;padding:15px;margin-top:10px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:16px;font-weight:bold}
+    button.secondary{background:#475569}
+    button:disabled{opacity:.5}
     #resultado{margin-top:16px;padding:14px;background:#eef2f7;border-radius:10px;overflow-wrap:anywhere;line-height:1.5}
-    #codigo{font-size:21px;font-weight:bold;letter-spacing:.5px}#estado{font-size:14px;color:#667085}
+    #codigo{font-size:21px;font-weight:bold;letter-spacing:.5px}
+    #estado{font-size:14px;color:#667085}
     .hidden{display:none!important}
+    .acciones{display:flex;gap:8px}
+    .acciones button{flex:1}
+    .progreso{height:7px;background:#dce2ea;border-radius:10px;margin-top:12px;overflow:hidden}
+    #barra{height:100%;width:0;background:#2563eb;transition:width .15s}
+    .nota{font-size:12px;color:#667085}
   </style>
 </head>
 <body>
 <main>
   <h1>Lector de códigos de barras</h1>
-  <p>Apuntá la cámara trasera al código del producto. Cuando lo detectemos, podrás enviarlo al formulario de registro.</p>
+  <p>Apuntá la cámara trasera al código del producto. El lector verificará varias lecturas antes de aceptar un código.</p>
+
   <button id="iniciar">Abrir cámara</button>
-  <button id="detener" class="secondary hidden">Detener cámara</button>
+
+  <div class="acciones">
+    <button id="detener" class="secondary hidden">Detener</button>
+    <button id="linterna" class="secondary hidden">Encender linterna</button>
+  </div>
+
   <video id="video" class="hidden" autoplay playsinline muted></video>
+
+  <div class="progreso hidden" id="progreso">
+    <div id="barra"></div>
+  </div>
+
   <div id="resultado">
     <div id="estado">Esperando que abras la cámara.</div>
     <div id="codigo"></div>
     <button id="enviar" class="hidden">Enviar código a la aplicación</button>
     <button id="reanudar" class="secondary hidden">Escanear otro código</button>
   </div>
+
+  <p class="nota">
+    Se requieren 3 lecturas coincidentes entre las últimas 5 detecciones.
+    Los códigos EAN también se verifican mediante su dígito de control.
+  </p>
 </main>
+
 <script>
-const $=id=>document.getElementById(id);
-let stream=null, detector=null, raf=null, codigoActual='', escaneando=false;
-function detenerCamara(){
-  escaneando=false;
-  if(raf)cancelAnimationFrame(raf);raf=null;
-  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
-  $('video').srcObject=null;$('video').classList.add('hidden');
-  $('iniciar').classList.remove('hidden');$('detener').classList.add('hidden');
+const $ = id => document.getElementById(id);
+
+let stream = null;
+let detector = null;
+let raf = null;
+let codigoActual = '';
+let escaneando = false;
+let linternaActiva = false;
+let observaciones = [];
+let ultimoTiempoVideo = -1;
+
+const FORMATOS = [
+  'ean_13',
+  'ean_8',
+  'upc_a',
+  'upc_e',
+  'code_128',
+  'code_39',
+  'itf'
+];
+
+function validarDigito(codigo, pesos) {
+  if (!/^\d+$/.test(codigo)) return false;
+
+  const datos = codigo.slice(0, -1);
+  const control = Number(codigo.slice(-1));
+
+  let suma = 0;
+
+  for (let i = 0; i < datos.length; i++) {
+    suma += Number(datos[i]) * pesos[i % pesos.length];
+  }
+
+  return (10 - (suma % 10)) % 10 === control;
 }
-async function iniciarCamara(){
-  $('iniciar').disabled=true;$('estado').textContent='Solicitando permiso para usar la cámara...';
-  try{
-    if(!navigator.mediaDevices?.getUserMedia)throw new Error('El navegador no permite acceder a la cámara. Abrí esta página con HTTPS.');
-    if(!('BarcodeDetector' in window))throw new Error('Este navegador no ofrece BarcodeDetector.');
-    const formatos=await BarcodeDetector.getSupportedFormats();
-    const preferidos=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf','qr_code'];
-    const disponibles=preferidos.filter(f=>formatos.includes(f));
-    if(!disponibles.length)throw new Error('No hay formatos de código compatibles en este navegador.');
-    detector=new BarcodeDetector({formats:disponibles});
-    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'}}});
-    $('video').srcObject=stream;await $('video').play();
-    $('video').classList.remove('hidden');$('iniciar').classList.add('hidden');$('detener').classList.remove('hidden');
-    $('estado').textContent='Cámara activa. Enfocá un código de barras.';
-    escaneando=true;analizar();
-  }catch(e){detenerCamara();$('estado').textContent='No se pudo iniciar: '+(e.message||e);}
-  finally{$('iniciar').disabled=false;}
+
+function validarCodigo(codigo, formato) {
+  if (!codigo) return false;
+
+  switch (formato) {
+    case 'ean_13':
+      return codigo.length === 13 &&
+             validarDigito(codigo, [1, 3]);
+
+    case 'ean_8':
+      return codigo.length === 8 &&
+             validarDigito(codigo, [3, 1]);
+
+    case 'upc_a':
+      return codigo.length === 12 &&
+             validarDigito(codigo, [3, 1]);
+
+    case 'upc_e':
+      return /^\d{8}$/.test(codigo);
+
+    case 'code_128':
+    case 'code_39':
+    case 'itf':
+      return codigo.length > 0;
+
+    default:
+      return false;
+  }
 }
-async function analizar(){
-  if(!escaneando)return;
-  try{
-    const encontrados=await detector.detect($('video'));
-    if(encontrados.length&&encontrados[0].rawValue){
-      codigoActual=encontrados[0].rawValue;detenerCamara();
-      $('estado').textContent='Código detectado ('+encontrados[0].format+'). Confirmá el envío.';
-      $('codigo').textContent=codigoActual;$('enviar').classList.remove('hidden');$('reanudar').classList.remove('hidden');return;
+
+function actualizarProgreso(cantidad) {
+  $('barra').style.width = (cantidad / 3 * 100) + '%';
+}
+
+function detenerCamara() {
+  escaneando = false;
+
+  if (raf) cancelAnimationFrame(raf);
+  raf = null;
+
+  if (stream) {
+    stream.getTracks().forEach(t => t.stop());
+    stream = null;
+  }
+
+  $('video').srcObject = null;
+  $('video').classList.add('hidden');
+
+  $('iniciar').classList.remove('hidden');
+  $('detener').classList.add('hidden');
+  $('linterna').classList.add('hidden');
+  $('progreso').classList.add('hidden');
+
+  linternaActiva = false;
+}
+
+async function configurarEnfoque() {
+  try {
+    const track = stream.getVideoTracks()[0];
+    const capacidades = track.getCapabilities();
+
+    if (capacidades.focusMode?.includes('continuous')) {
+      await track.applyConstraints({
+        advanced: [{focusMode: 'continuous'}]
+      });
     }
-  }catch(e){}
-  if(escaneando)raf=requestAnimationFrame(analizar);
+  } catch(e) {}
 }
-$('iniciar').addEventListener('click',iniciarCamara);
-$('detener').addEventListener('click',()=>{detenerCamara();$('estado').textContent='Cámara detenida.';});
-$('reanudar').addEventListener('click',()=>{codigoActual='';$('codigo').textContent='';$('enviar').classList.add('hidden');$('reanudar').classList.add('hidden');iniciarCamara();});
-$('enviar').addEventListener('click',()=>{
-  if(!codigoActual)return;
-  if(window.opener&&!window.opener.closed){
-    window.opener.postMessage({type:'CODIGO_BARRAS_ESCANEADO',codigo:codigoActual},'*');
-    $('estado').textContent='Código enviado a la aplicación. Podés volver a la pestaña anterior.';
-    $('enviar').disabled=true;
-  }else{
-    $('estado').textContent='No se encontró la aplicación abierta. Copiá el código y volvé al formulario.';
+
+async function iniciarCamara() {
+  $('iniciar').disabled = true;
+  $('estado').textContent = 'Solicitando permiso para usar la cámara...';
+
+  observaciones = [];
+  actualizarProgreso(0);
+
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('El navegador no permite acceder a la cámara. Abrí la página con HTTPS.');
+    }
+
+    if (!('BarcodeDetector' in window)) {
+      throw new Error('Este navegador no ofrece BarcodeDetector.');
+    }
+
+    const formatosDisponibles =
+      await BarcodeDetector.getSupportedFormats();
+
+    const disponibles = FORMATOS.filter(
+      f => formatosDisponibles.includes(f)
+    );
+
+    if (!disponibles.length) {
+      throw new Error('No hay formatos de códigos compatibles.');
+    }
+
+    detector = new BarcodeDetector({
+      formats: disponibles
+    });
+
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: {ideal: 'environment'},
+        width: {ideal: 1280},
+        height: {ideal: 720},
+        frameRate: {ideal: 30, max: 30}
+      }
+    });
+
+    $('video').srcObject = stream;
+    await $('video').play();
+
+    $('video').classList.remove('hidden');
+    $('iniciar').classList.add('hidden');
+    $('detener').classList.remove('hidden');
+    $('progreso').classList.remove('hidden');
+
+    await configurarEnfoque();
+
+    const track = stream.getVideoTracks()[0];
+    const capacidades = track.getCapabilities();
+
+    if (capacidades.torch) {
+      $('linterna').classList.remove('hidden');
+    }
+
+    $('estado').textContent =
+      'Cámara activa. Enfocá un solo código de barras.';
+
+    $('codigo').textContent = '';
+    $('enviar').classList.add('hidden');
+    $('reanudar').classList.add('hidden');
+
+    ultimoTiempoVideo = -1;
+    escaneando = true;
+
+    analizar();
+
+  } catch(e) {
+    detenerCamara();
+    $('estado').textContent =
+      'No se pudo iniciar: ' + (e.message || e);
+  } finally {
+    $('iniciar').disabled = false;
+  }
+}
+
+async function alternarLinterna() {
+  if (!stream) return;
+
+  try {
+    const track = stream.getVideoTracks()[0];
+    linternaActiva = !linternaActiva;
+
+    await track.applyConstraints({
+      advanced: [{torch: linternaActiva}]
+    });
+
+    $('linterna').textContent =
+      linternaActiva ? 'Apagar linterna' : 'Encender linterna';
+
+  } catch(e) {
+    linternaActiva = false;
+    $('estado').textContent =
+      'Este dispositivo no permite controlar la linterna.';
+  }
+}
+
+function registrarObservacion(codigo, formato, valido) {
+  observaciones.push({codigo, formato, valido});
+  observaciones = observaciones.slice(-5);
+
+  if (!valido) {
+    $('estado').textContent =
+      'Lectura descartada. Verificando el código...';
+    actualizarProgreso(0);
+    return;
+  }
+
+  const coincidencias = observaciones.filter(o =>
+    o.valido &&
+    o.codigo === codigo &&
+    o.formato === formato
+  ).length;
+
+  actualizarProgreso(coincidencias);
+
+  $('estado').textContent =
+    'Verificando lectura: ' + coincidencias + ' de 3 coincidencias.';
+
+  if (coincidencias >= 3) {
+    aceptarCodigo(codigo, formato);
+  }
+}
+
+function aceptarCodigo(codigo, formato) {
+  if (!escaneando) return;
+
+  codigoActual = codigo;
+  detenerCamara();
+
+  $('estado').textContent =
+    'Código confirmado correctamente (' + formato + ').';
+
+  $('codigo').textContent = codigo;
+  $('enviar').classList.remove('hidden');
+  $('enviar').disabled = false;
+  $('reanudar').classList.remove('hidden');
+}
+
+async function analizar() {
+  if (!escaneando) return;
+
+  try {
+    const video = $('video');
+
+    if (video.readyState >= 2 &&
+        video.currentTime !== ultimoTiempoVideo) {
+
+      ultimoTiempoVideo = video.currentTime;
+
+      const encontrados = await detector.detect(video);
+
+      if (encontrados.length === 1) {
+        const encontrado = encontrados[0];
+
+        const codigo = String(encontrado.rawValue || '').trim();
+        const formato = encontrado.format;
+
+        if (codigo) {
+          const valido = validarCodigo(codigo, formato);
+          registrarObservacion(codigo, formato, valido);
+
+          if (!escaneando) return;
+        }
+
+      } else if (encontrados.length > 1) {
+        registrarObservacion('', '', false);
+
+        $('estado').textContent =
+          'Se detectaron varios códigos. Acercá uno solo a la cámara.';
+      }
+    }
+
+  } catch(e) {}
+
+  if (escaneando) {
+    raf = requestAnimationFrame(analizar);
+  }
+}
+
+$('iniciar').addEventListener('click', iniciarCamara);
+
+$('detener').addEventListener('click', () => {
+  detenerCamara();
+  $('estado').textContent = 'Cámara detenida.';
+});
+
+$('linterna').addEventListener('click', alternarLinterna);
+
+$('reanudar').addEventListener('click', () => {
+  codigoActual = '';
+  observaciones = [];
+
+  $('codigo').textContent = '';
+  $('enviar').classList.add('hidden');
+  $('reanudar').classList.add('hidden');
+
+  iniciarCamara();
+});
+
+// ENVIAR Y CERRAR AUTOMÁTICAMENTE
+$('enviar').addEventListener('click', () => {
+  if (!codigoActual) return;
+
+  if (window.opener && !window.opener.closed) {
+    $('enviar').disabled = true;
+
+    window.opener.postMessage({
+      type: 'CODIGO_BARRAS_ESCANEADO',
+      codigo: codigoActual
+    }, 'https://script.google.com');
+
+    $('estado').textContent =
+      'Código enviado. Volviendo a la aplicación...';
+
+    // Esperar a que la página original reciba el mensaje.
+    setTimeout(() => {
+      window.close();
+
+      // Si el navegador no permite cerrar la pestaña,
+      // mostrar una indicación al usuario.
+      setTimeout(() => {
+        if (!window.closed) {
+          $('estado').textContent =
+            'Código enviado. Podés volver a la pestaña anterior.';
+        }
+      }, 500);
+
+    }, 300);
+
+  } else {
+    $('estado').textContent =
+      'No se encontró la aplicación abierta. Copiá el código y volvé al formulario.';
   }
 });
-window.addEventListener('pagehide',detenerCamara);
+
+window.addEventListener('pagehide', detenerCamara);
 </script>
 </body>
 </html>
