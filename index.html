@@ -376,17 +376,14 @@ $('enviar').addEventListener('click', () => {
     window.opener.postMessage({
       type: 'CODIGO_BARRAS_ESCANEADO',
       codigo: codigoActual
-    }, 'https://script.google.com');
+    }, '*');
 
     $('estado').textContent =
       'Código enviado. Volviendo a la aplicación...';
 
-    // Esperar a que la página original reciba el mensaje.
     setTimeout(() => {
       window.close();
 
-      // Si el navegador no permite cerrar la pestaña,
-      // mostrar una indicación al usuario.
       setTimeout(() => {
         if (!window.closed) {
           $('estado').textContent =
@@ -394,11 +391,11 @@ $('enviar').addEventListener('click', () => {
         }
       }, 500);
 
-    }, 300);
+    }, 500);
 
   } else {
     $('estado').textContent =
-      'No se encontró la aplicación abierta. Copiá el código y volvé al formulario.';
+      'No se encontró la aplicación abierta. Volvé al formulario.';
   }
 });
 
