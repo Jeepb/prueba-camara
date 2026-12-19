@@ -60,7 +60,22 @@
 
 <script>
 const $ = id => document.getElementById(id);
+const parametrosURL = new URLSearchParams(window.location.search);
+const modoControl = parametrosURL.get("modo") === "control";
+const numeroConsolidado = parametrosURL.get("consolidado") || "";
 
+if (modoControl) {
+  document.querySelector("h1").textContent =
+    "Escaneo de consolidado " + numeroConsolidado;
+
+  document.querySelector("main > p").textContent =
+    "Modo Control físico. Consolidado: " + numeroConsolidado +
+    ". En esta etapa estamos verificando la apertura del lector.";
+
+  $("estado").textContent =
+    "Lector abierto para el consolidado " + numeroConsolidado + ".";
+}
+  
 let stream = null;
 let detector = null;
 let raf = null;
