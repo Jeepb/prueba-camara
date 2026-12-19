@@ -6,31 +6,128 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f3f4f6">
   <title>Lector de códigos de barras</title>
+
   <style>
-    *{box-sizing:border-box}
-    body{font-family:Arial,sans-serif;margin:0;padding:18px;background:#f3f4f6;color:#202938}
-    main{max-width:600px;margin:auto;background:#fff;padding:20px;border-radius:16px}
-    h1{font-size:23px;margin:0 0 8px}
-    p{color:#667085;line-height:1.45}
-    video{width:100%;max-height:65vh;background:#111;border-radius:12px;margin-top:14px;object-fit:contain}
-    button{width:100%;padding:15px;margin-top:10px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:16px;font-weight:bold}
-    button.secondary{background:#475569}
-    button:disabled{opacity:.5}
-    #resultado{margin-top:16px;padding:14px;background:#eef2f7;border-radius:10px;overflow-wrap:anywhere;line-height:1.5}
-    #codigo{font-size:21px;font-weight:bold;letter-spacing:.5px}
-    #estado{font-size:14px;color:#667085}
-    .hidden{display:none!important}
-    .acciones{display:flex;gap:8px}
-    .acciones button{flex:1}
-    .progreso{height:7px;background:#dce2ea;border-radius:10px;margin-top:12px;overflow:hidden}
-    #barra{height:100%;width:0;background:#2563eb;transition:width .15s}
-    .nota{font-size:12px;color:#667085}
+    * { box-sizing: border-box; }
+
+    body {
+      font-family: Arial, sans-serif;
+      margin: 0;
+      padding: 18px;
+      background: #f3f4f6;
+      color: #202938;
+    }
+
+    main {
+      max-width: 600px;
+      margin: auto;
+      background: #fff;
+      padding: 20px;
+      border-radius: 16px;
+    }
+
+    h1 {
+      font-size: 23px;
+      margin: 0 0 8px;
+    }
+
+    p {
+      color: #667085;
+      line-height: 1.45;
+    }
+
+    video {
+      width: 100%;
+      max-height: 65vh;
+      background: #111;
+      border-radius: 12px;
+      margin-top: 14px;
+      object-fit: contain;
+    }
+
+    button {
+      width: 100%;
+      padding: 15px;
+      margin-top: 10px;
+      border: 0;
+      border-radius: 10px;
+      background: #2563eb;
+      color: #fff;
+      font-size: 16px;
+      font-weight: bold;
+    }
+
+    button.secondary {
+      background: #475569;
+    }
+
+    button:disabled {
+      opacity: .5;
+    }
+
+    #resultado {
+      margin-top: 16px;
+      padding: 14px;
+      background: #eef2f7;
+      border-radius: 10px;
+      overflow-wrap: anywhere;
+      line-height: 1.5;
+    }
+
+    #codigo {
+      font-size: 21px;
+      font-weight: bold;
+      letter-spacing: .5px;
+    }
+
+    #estado {
+      font-size: 14px;
+      color: #667085;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .acciones {
+      display: flex;
+      gap: 8px;
+    }
+
+    .acciones button {
+      flex: 1;
+    }
+
+    .progreso {
+      height: 7px;
+      background: #dce2ea;
+      border-radius: 10px;
+      margin-top: 12px;
+      overflow: hidden;
+    }
+
+    #barra {
+      height: 100%;
+      width: 0;
+      background: #2563eb;
+      transition: width .15s;
+    }
+
+    .nota {
+      font-size: 12px;
+      color: #667085;
+    }
   </style>
 </head>
+
 <body>
 <main>
   <h1>Lector de códigos de barras</h1>
-  <p>Apuntá la cámara trasera al código del producto. El lector verificará varias lecturas antes de aceptar un código.</p>
+
+  <p id="instrucciones">
+    Apuntá la cámara trasera al código del producto.
+    El lector verificará varias lecturas antes de aceptar un código.
+  </p>
 
   <button id="iniciar">Abrir cámara</button>
 
@@ -48,11 +145,17 @@
   <div id="resultado">
     <div id="estado">Esperando que abras la cámara.</div>
     <div id="codigo"></div>
-    <button id="enviar" class="hidden">Enviar código a la aplicación</button>
-    <button id="reanudar" class="secondary hidden">Escanear otro código</button>
+
+    <button id="enviar" class="hidden">
+      Enviar código a la aplicación
+    </button>
+
+    <button id="reanudar" class="secondary hidden">
+      Escanear otro código
+    </button>
   </div>
 
-  <p class="nota">
+  <p class="nota" id="nota">
     Se requieren 3 lecturas coincidentes entre las últimas 5 detecciones.
     Los códigos EAN también se verifican mediante su dígito de control.
   </p>
@@ -60,43 +163,204 @@
 
 <script>
 const $ = id => document.getElementById(id);
+
+// ========================================
+// CONFIGURACIÓN DEL MODO
+// ========================================
+
 const parametrosURL = new URLSearchParams(window.location.search);
+
 const modoControl = parametrosURL.get("modo") === "control";
 const numeroConsolidado = parametrosURL.get("consolidado") || "";
 
-if (modoControl) {
-  document.querySelector("h1").textContent =
-    "Escaneo de consolidado " + numeroConsolidado;
+let origenPadre = "";
 
-  document.querySelector("main > p").textContent =
-    "Modo Control físico. Consolidado: " + numeroConsolidado +
-    ". En esta etapa estamos verificando la apertura del lector.";
+if (document.referrer) {
+  try {
+    origenPadre = new URL(document.referrer).origin;
+  } catch (e) {}
+}
+
+if (modoControl) {
+  $("instrucciones").textContent =
+    "Modo Control físico. Escaneá los productos del consolidado. " +
+    "La cámara permanecerá abierta durante todo el proceso.";
+
+  $("nota").textContent =
+    "Cada código confirmado suma una unidad de su presentación. " +
+    "Retirá el producto del encuadre antes de volver a escanearlo.";
 
   $("estado").textContent =
-    "Lector abierto para el consolidado " + numeroConsolidado + ".";
+    "Conectando con Control físico...";
+
+  $("codigo").textContent =
+    "Consolidado " + numeroConsolidado;
 }
-  
+
+// ========================================
+// VARIABLES DE LA CÁMARA
+// ========================================
+
 let stream = null;
 let detector = null;
 let raf = null;
-let codigoActual = '';
+
+let codigoActual = "";
 let escaneando = false;
 let linternaActiva = false;
+
 let observaciones = [];
 let ultimoTiempoVideo = -1;
 
+// Variables para evitar lecturas repetidas
+let codigoBloqueado = "";
+let tiempoSinCodigo = 0;
+
+// Estado de carga del consolidado
+let datosConsolidadoListos = false;
+
 const FORMATOS = [
-  'ean_13',
-  'ean_8',
-  'upc_a',
-  'upc_e',
-  'code_128',
-  'code_39',
-  'itf'
+  "ean_13",
+  "ean_8",
+  "upc_a",
+  "upc_e",
+  "code_128",
+  "code_39",
+  "itf"
 ];
 
+// ========================================
+// COMUNICACIÓN CON CONTROL FÍSICO
+// ========================================
+
+function enviarMensajeAlPadre(mensaje) {
+  if (!window.opener || window.opener.closed) {
+    return false;
+  }
+
+  try {
+    window.opener.postMessage(mensaje, "*");
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+if (modoControl) {
+
+  window.addEventListener("message", event => {
+
+    // Solo aceptar mensajes de la ventana que abrió el lector.
+    if (!window.opener || event.source !== window.opener) {
+      return;
+    }
+
+    // Si conocemos el origen del padre, también lo verificamos.
+    if (origenPadre && event.origin !== origenPadre) {
+      return;
+    }
+
+    const data = event.data;
+
+    if (!data || typeof data !== "object") {
+      return;
+    }
+
+    // Datos del consolidado recibidos.
+    if (data.type === "DATOS_ESCANEO_LISTOS") {
+
+      if (!data.datos || !data.datos.indiceCodigos) {
+        $("estado").textContent =
+          "Error: los datos recibidos no son válidos.";
+        return;
+      }
+
+      datosConsolidadoListos = true;
+
+      $("estado").textContent =
+        "Consolidado " + numeroConsolidado +
+        " cargado. Ya podés comenzar a escanear.";
+
+      $("estado").style.color = "#15803d";
+
+      return;
+    }
+
+    // Error al cargar el consolidado.
+    if (data.type === "DATOS_ESCANEO_ERROR") {
+
+      datosConsolidadoListos = false;
+
+      $("estado").textContent =
+        "Error al cargar el consolidado: " +
+        (data.mensaje || "Error desconocido.");
+
+      $("estado").style.color = "#dc2626";
+
+      return;
+    }
+
+    // Resultado de una lectura.
+    if (data.type === "RESULTADO_ESCANEO") {
+
+      if (data.estado === "OK") {
+
+        $("codigo").textContent =
+          data.codigo + " · " +
+          data.presentacion + " · Cantidad: " +
+          data.cantidad;
+
+        $("estado").textContent =
+          "✓ " + data.mensaje +
+          " · " + data.presentacion +
+          " contabilizado.";
+
+        $("estado").style.color = "#15803d";
+
+        if (navigator.vibrate) {
+          navigator.vibrate(100);
+        }
+
+      } else {
+
+        $("codigo").textContent = data.codigo || "";
+
+        $("estado").textContent =
+          "⚠ " + data.mensaje;
+
+        $("estado").style.color = "#dc2626";
+
+        if (navigator.vibrate) {
+          navigator.vibrate([100, 70, 100]);
+        }
+      }
+    }
+  });
+
+  // Solicitar los datos al abrir el lector.
+  if (window.opener && !window.opener.closed) {
+
+    enviarMensajeAlPadre({
+      type: "SOLICITAR_DATOS_ESCANEO"
+    });
+
+  } else {
+
+    $("estado").textContent =
+      "No se encontró la aplicación Control físico abierta.";
+
+  }
+}
+
+// ========================================
+// VALIDACIÓN DE CÓDIGOS
+// ========================================
+
 function validarDigito(codigo, pesos) {
-  if (!/^\d+$/.test(codigo)) return false;
+
+  if (!/^\d+$/.test(codigo)) {
+    return false;
+  }
 
   const datos = codigo.slice(0, -1);
   const control = Number(codigo.slice(-1));
@@ -111,27 +375,31 @@ function validarDigito(codigo, pesos) {
 }
 
 function validarCodigo(codigo, formato) {
-  if (!codigo) return false;
+
+  if (!codigo) {
+    return false;
+  }
 
   switch (formato) {
-    case 'ean_13':
+
+    case "ean_13":
       return codigo.length === 13 &&
-             validarDigito(codigo, [1, 3]);
+        validarDigito(codigo, [1, 3]);
 
-    case 'ean_8':
+    case "ean_8":
       return codigo.length === 8 &&
-             validarDigito(codigo, [3, 1]);
+        validarDigito(codigo, [3, 1]);
 
-    case 'upc_a':
+    case "upc_a":
       return codigo.length === 12 &&
-             validarDigito(codigo, [3, 1]);
+        validarDigito(codigo, [3, 1]);
 
-    case 'upc_e':
+    case "upc_e":
       return /^\d{8}$/.test(codigo);
 
-    case 'code_128':
-    case 'code_39':
-    case 'itf':
+    case "code_128":
+    case "code_39":
+    case "itf":
       return codigo.length > 0;
 
     default:
@@ -139,14 +407,22 @@ function validarCodigo(codigo, formato) {
   }
 }
 
+// ========================================
+// INTERFAZ
+// ========================================
+
 function actualizarProgreso(cantidad) {
-  $('barra').style.width = (cantidad / 3 * 100) + '%';
+  $("barra").style.width = (cantidad / 3 * 100) + "%";
 }
 
 function detenerCamara() {
+
   escaneando = false;
 
-  if (raf) cancelAnimationFrame(raf);
+  if (raf) {
+    cancelAnimationFrame(raf);
+  }
+
   raf = null;
 
   if (stream) {
@@ -154,44 +430,74 @@ function detenerCamara() {
     stream = null;
   }
 
-  $('video').srcObject = null;
-  $('video').classList.add('hidden');
+  $("video").srcObject = null;
+  $("video").classList.add("hidden");
 
-  $('iniciar').classList.remove('hidden');
-  $('detener').classList.add('hidden');
-  $('linterna').classList.add('hidden');
-  $('progreso').classList.add('hidden');
+  $("iniciar").classList.remove("hidden");
+  $("detener").classList.add("hidden");
+  $("linterna").classList.add("hidden");
+  $("progreso").classList.add("hidden");
 
   linternaActiva = false;
 }
 
+// ========================================
+// ENFOQUE AUTOMÁTICO
+// ========================================
+
 async function configurarEnfoque() {
+
   try {
+
     const track = stream.getVideoTracks()[0];
     const capacidades = track.getCapabilities();
 
-    if (capacidades.focusMode?.includes('continuous')) {
+    if (capacidades.focusMode?.includes("continuous")) {
+
       await track.applyConstraints({
-        advanced: [{focusMode: 'continuous'}]
+        advanced: [{ focusMode: "continuous" }]
       });
+
     }
-  } catch(e) {}
+
+  } catch (e) {}
 }
 
+// ========================================
+// INICIAR CÁMARA
+// ========================================
+
 async function iniciarCamara() {
-  $('iniciar').disabled = true;
-  $('estado').textContent = 'Solicitando permiso para usar la cámara...';
+
+  $("iniciar").disabled = true;
+
+  if (modoControl && !datosConsolidadoListos) {
+
+    $("estado").textContent =
+      "Esperando los datos del consolidado...";
+
+  } else if (!modoControl) {
+
+    $("estado").textContent =
+      "Solicitando permiso para usar la cámara...";
+
+  }
 
   observaciones = [];
   actualizarProgreso(0);
 
   try {
+
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error('El navegador no permite acceder a la cámara. Abrí la página con HTTPS.');
+      throw new Error(
+        "El navegador no permite acceder a la cámara. Abrí la página con HTTPS."
+      );
     }
 
-    if (!('BarcodeDetector' in window)) {
-      throw new Error('Este navegador no ofrece BarcodeDetector.');
+    if (!("BarcodeDetector" in window)) {
+      throw new Error(
+        "Este navegador no ofrece BarcodeDetector."
+      );
     }
 
     const formatosDisponibles =
@@ -202,7 +508,9 @@ async function iniciarCamara() {
     );
 
     if (!disponibles.length) {
-      throw new Error('No hay formatos de códigos compatibles.');
+      throw new Error(
+        "No hay formatos de códigos compatibles."
+      );
     }
 
     detector = new BarcodeDetector({
@@ -212,20 +520,21 @@ async function iniciarCamara() {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: {
-        facingMode: {ideal: 'environment'},
-        width: {ideal: 1280},
-        height: {ideal: 720},
-        frameRate: {ideal: 30, max: 30}
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 30, max: 30 }
       }
     });
 
-    $('video').srcObject = stream;
-    await $('video').play();
+    $("video").srcObject = stream;
 
-    $('video').classList.remove('hidden');
-    $('iniciar').classList.add('hidden');
-    $('detener').classList.remove('hidden');
-    $('progreso').classList.remove('hidden');
+    await $("video").play();
+
+    $("video").classList.remove("hidden");
+    $("iniciar").classList.add("hidden");
+    $("detener").classList.remove("hidden");
+    $("progreso").classList.remove("hidden");
 
     await configurarEnfoque();
 
@@ -233,59 +542,100 @@ async function iniciarCamara() {
     const capacidades = track.getCapabilities();
 
     if (capacidades.torch) {
-      $('linterna').classList.remove('hidden');
+      $("linterna").classList.remove("hidden");
     }
 
-    $('estado').textContent =
-      'Cámara activa. Enfocá un solo código de barras.';
+    if (modoControl) {
 
-    $('codigo').textContent = '';
-    $('enviar').classList.add('hidden');
-    $('reanudar').classList.add('hidden');
+      $("estado").textContent = datosConsolidadoListos
+        ? "Cámara activa. Escaneá un producto."
+        : "Cámara activa. Esperando los datos del consolidado.";
+
+    } else {
+
+      $("estado").textContent =
+        "Cámara activa. Enfocá un solo código de barras.";
+
+    }
+
+    $("codigo").textContent = "";
+
+    $("enviar").classList.add("hidden");
+    $("reanudar").classList.add("hidden");
 
     ultimoTiempoVideo = -1;
     escaneando = true;
 
     analizar();
 
-  } catch(e) {
+  } catch (e) {
+
     detenerCamara();
-    $('estado').textContent =
-      'No se pudo iniciar: ' + (e.message || e);
+
+    $("estado").textContent =
+      "No se pudo iniciar: " + (e.message || e);
+
   } finally {
-    $('iniciar').disabled = false;
+
+    $("iniciar").disabled = false;
+
   }
 }
 
+// ========================================
+// LINTERNA
+// ========================================
+
 async function alternarLinterna() {
+
   if (!stream) return;
 
   try {
+
     const track = stream.getVideoTracks()[0];
+
     linternaActiva = !linternaActiva;
 
     await track.applyConstraints({
-      advanced: [{torch: linternaActiva}]
+      advanced: [{ torch: linternaActiva }]
     });
 
-    $('linterna').textContent =
-      linternaActiva ? 'Apagar linterna' : 'Encender linterna';
+    $("linterna").textContent =
+      linternaActiva
+        ? "Apagar linterna"
+        : "Encender linterna";
 
-  } catch(e) {
+  } catch (e) {
+
     linternaActiva = false;
-    $('estado').textContent =
-      'Este dispositivo no permite controlar la linterna.';
+
+    $("estado").textContent =
+      "Este dispositivo no permite controlar la linterna.";
+
   }
 }
 
+// ========================================
+// REGISTRO DE OBSERVACIONES
+// ========================================
+
 function registrarObservacion(codigo, formato, valido) {
-  observaciones.push({codigo, formato, valido});
+
+  observaciones.push({
+    codigo,
+    formato,
+    valido
+  });
+
   observaciones = observaciones.slice(-5);
 
   if (!valido) {
-    $('estado').textContent =
-      'Lectura descartada. Verificando el código...';
+
+    $("estado").textContent =
+      "Lectura descartada. Verificando el código...";
+
     actualizarProgreso(0);
+
     return;
   }
 
@@ -297,124 +647,279 @@ function registrarObservacion(codigo, formato, valido) {
 
   actualizarProgreso(coincidencias);
 
-  $('estado').textContent =
-    'Verificando lectura: ' + coincidencias + ' de 3 coincidencias.';
+  $("estado").textContent =
+    "Verificando lectura: " +
+    coincidencias + " de 3 coincidencias.";
 
   if (coincidencias >= 3) {
     aceptarCodigo(codigo, formato);
   }
 }
 
+// ========================================
+// ACEPTAR CÓDIGO
+// ========================================
+
 function aceptarCodigo(codigo, formato) {
+
   if (!escaneando) return;
 
   codigoActual = codigo;
+
+  // MODO CONTROL:
+  // Enviar el código sin detener la cámara.
+
+  if (modoControl) {
+
+    if (!datosConsolidadoListos) {
+
+      $("estado").textContent =
+        "Esperando los datos del consolidado...";
+
+      return;
+    }
+
+    codigoBloqueado = codigo;
+    tiempoSinCodigo = 0;
+
+    observaciones = [];
+    actualizarProgreso(0);
+
+    const enviado = enviarMensajeAlPadre({
+      type: "CODIGO_CONTROL_ESCANEADO",
+      codigo: codigo
+    });
+
+    if (enviado) {
+
+      $("estado").textContent =
+        "Código detectado. Procesando...";
+
+      $("codigo").textContent = codigo;
+
+      $("estado").style.color = "#667085";
+
+    } else {
+
+      $("estado").textContent =
+        "Se perdió la conexión con Control físico.";
+
+      $("estado").style.color = "#dc2626";
+
+    }
+
+    return;
+  }
+
+  // MODO REGISTRO:
+  // Se conserva el comportamiento original.
+
   detenerCamara();
 
-  $('estado').textContent =
-    'Código confirmado correctamente (' + formato + ').';
+  $("estado").textContent =
+    "Código confirmado correctamente (" + formato + ").";
 
-  $('codigo').textContent = codigo;
-  $('enviar').classList.remove('hidden');
-  $('enviar').disabled = false;
-  $('reanudar').classList.remove('hidden');
+  $("codigo").textContent = codigo;
+
+  $("enviar").classList.remove("hidden");
+  $("enviar").disabled = false;
+
+  $("reanudar").classList.remove("hidden");
 }
 
+// ========================================
+// ANALIZAR IMAGEN DE LA CÁMARA
+// ========================================
+
 async function analizar() {
+
   if (!escaneando) return;
 
   try {
-    const video = $('video');
 
-    if (video.readyState >= 2 &&
-        video.currentTime !== ultimoTiempoVideo) {
+    const video = $("video");
+
+    if (
+      video.readyState >= 2 &&
+      video.currentTime !== ultimoTiempoVideo
+    ) {
 
       ultimoTiempoVideo = video.currentTime;
 
       const encontrados = await detector.detect(video);
 
+      // Se detectó un solo código.
       if (encontrados.length === 1) {
+
         const encontrado = encontrados[0];
 
-        const codigo = String(encontrado.rawValue || '').trim();
+        const codigo = String(
+          encontrado.rawValue || ""
+        ).trim();
+
         const formato = encontrado.format;
 
         if (codigo) {
-          const valido = validarCodigo(codigo, formato);
-          registrarObservacion(codigo, formato, valido);
 
-          if (!escaneando) return;
+          if (modoControl && codigo === codigoBloqueado) {
+
+            // El mismo código sigue frente a la cámara.
+            // No volver a contabilizarlo.
+            tiempoSinCodigo = 0;
+
+          } else {
+
+            const valido = validarCodigo(codigo, formato);
+
+            registrarObservacion(
+              codigo,
+              formato,
+              valido
+            );
+
+            if (!escaneando) return;
+
+          }
         }
 
-      } else if (encontrados.length > 1) {
-        registrarObservacion('', '', false);
+      } else {
 
-        $('estado').textContent =
-          'Se detectaron varios códigos. Acercá uno solo a la cámara.';
+        // No se detectó ningún código.
+        if (modoControl && encontrados.length === 0) {
+
+          if (!tiempoSinCodigo) {
+
+            tiempoSinCodigo = Date.now();
+
+          } else if (
+            Date.now() - tiempoSinCodigo >= 700
+          ) {
+
+            codigoBloqueado = "";
+            tiempoSinCodigo = 0;
+
+            observaciones = [];
+            actualizarProgreso(0);
+
+            $("estado").textContent =
+              "Listo para escanear el siguiente producto.";
+
+            $("estado").style.color = "#667085";
+
+          }
+        }
+
+        // Se detectaron varios códigos.
+        if (encontrados.length > 1) {
+
+          registrarObservacion("", "", false);
+
+          $("estado").textContent =
+            "Se detectaron varios códigos. Acercá uno solo a la cámara.";
+
+        }
       }
     }
 
-  } catch(e) {}
+  } catch (e) {
+
+    // Se continúa analizando aunque un fotograma dé error.
+
+  }
 
   if (escaneando) {
     raf = requestAnimationFrame(analizar);
   }
 }
 
-$('iniciar').addEventListener('click', iniciarCamara);
+// ========================================
+// BOTONES
+// ========================================
 
-$('detener').addEventListener('click', () => {
+$("iniciar").addEventListener(
+  "click",
+  iniciarCamara
+);
+
+$("detener").addEventListener("click", () => {
+
   detenerCamara();
-  $('estado').textContent = 'Cámara detenida.';
+
+  $("estado").textContent = "Cámara detenida.";
+
 });
 
-$('linterna').addEventListener('click', alternarLinterna);
+$("linterna").addEventListener(
+  "click",
+  alternarLinterna
+);
 
-$('reanudar').addEventListener('click', () => {
-  codigoActual = '';
+$("reanudar").addEventListener("click", () => {
+
+  codigoActual = "";
   observaciones = [];
 
-  $('codigo').textContent = '';
-  $('enviar').classList.add('hidden');
-  $('reanudar').classList.add('hidden');
+  $("codigo").textContent = "";
+
+  $("enviar").classList.add("hidden");
+  $("reanudar").classList.add("hidden");
 
   iniciarCamara();
+
 });
 
-// ENVIAR Y CERRAR AUTOMÁTICAMENTE
-$('enviar').addEventListener('click', () => {
+// ========================================
+// ENVIAR CÓDIGO EN MODO REGISTRO
+// ========================================
+
+$("enviar").addEventListener("click", () => {
+
   if (!codigoActual) return;
 
   if (window.opener && !window.opener.closed) {
-    $('enviar').disabled = true;
+
+    $("enviar").disabled = true;
 
     window.opener.postMessage({
-      type: 'CODIGO_BARRAS_ESCANEADO',
+      type: "CODIGO_BARRAS_ESCANEADO",
       codigo: codigoActual
-    }, '*');
+    }, "*");
 
-    $('estado').textContent =
-      'Código enviado. Volviendo a la aplicación...';
+    $("estado").textContent =
+      "Código enviado. Volviendo a la aplicación...";
 
     setTimeout(() => {
+
       window.close();
 
       setTimeout(() => {
+
         if (!window.closed) {
-          $('estado').textContent =
-            'Código enviado. Podés volver a la pestaña anterior.';
+
+          $("estado").textContent =
+            "Código enviado. Podés volver a la pestaña anterior.";
+
         }
+
       }, 500);
 
     }, 500);
 
   } else {
-    $('estado').textContent =
-      'No se encontró la aplicación abierta. Volvé al formulario.';
+
+    $("estado").textContent =
+      "No se encontró la aplicación abierta. Volvé al formulario.";
+
   }
+
 });
 
-window.addEventListener('pagehide', detenerCamara);
+// ========================================
+// LIMPIEZA AL CERRAR LA PÁGINA
+// ========================================
+
+window.addEventListener("pagehide", detenerCamara);
+
 </script>
 </body>
 </html>
